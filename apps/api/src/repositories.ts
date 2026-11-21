@@ -1,4 +1,5 @@
 import { PrismaClient } from "@prisma/client";
+import { withPoolParams } from "./dbUrl.js";
 
 /** PostgreSQL persistence via Prisma. Used when DATABASE_URL is set.
  *  The JSON store (store.ts) remains the fallback for local demos without a
@@ -8,7 +9,7 @@ import { PrismaClient } from "@prisma/client";
 let client: PrismaClient | null = null;
 export function prisma(): PrismaClient {
   if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is not set; Prisma persistence is unavailable.");
-  client ??= new PrismaClient();
+  client ??= new PrismaClient({ datasourceUrl: withPoolParams(process.env.DATABASE_URL) });
   return client;
 }
 
