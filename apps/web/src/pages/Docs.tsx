@@ -4,7 +4,7 @@ import { Code, Eyebrow, GITHUB, PublicLayout, Table, usePageTitle } from "../com
 
 const SECTIONS = [
   ["overview", "Overview"], ["quickstart", "Quick start"], ["concepts", "Agents and policy"], ["outcomes", "Decision outcomes"],
-  ["response", "Reading a response"], ["api", "API reference"], ["config", "Configuration"], ["limits", "Security and limits"],
+  ["response", "Reading a response"], ["graph", "Graph Sharding"], ["api", "API reference"], ["config", "Configuration"], ["limits", "Security and limits"],
 ] as const;
 
 const CURL = `curl -X POST $API/api/v1/actions/analyze \\
@@ -88,6 +88,10 @@ export default function Docs() {
         <Code>{RESPONSE}</Code>
         <P><C>decision.reasons</C> always explains the outcome in words. <C>evaluation.status</C> is <C>PENDING</C>, <C>QUEUED</C> (Reppo was busy), <C>SETTLED</C>, <C>FAILED</C> or <C>NOT_SUBMITTED</C> (blocked before submission, no key configured, or the daily budget was reached). Scores, confidence, route and critiques appear only after an evaluation settles. Full detail for any action, including findings, critiques and the audit events, is at <C>GET /api/v1/actions/:id/trace</C>.</P>
 
+        <H id="graph">Graph Sharding</H>
+        <P>The SERV assessment can run as a saved <b style={{ color: "var(--text)" }}>OpenServ Graph Sharding</b> graph, "AgentShield Action Guard". The work is split by what each step needs: policy facts and the final assembly are <b style={{ color: "var(--text)" }}>code</b>, the risk tier is a <b style={{ color: "var(--text)" }}>decision</b> step, and only the reading of free text for prompt injection and leaked secrets is an <b style={{ color: "var(--text)" }}>agent</b> step.</P>
+        <P>The graph analyzes and AgentShield still decides. A graph answer is handled exactly like the direct SERV answer, so it can add findings or recommend a block but can never approve something that code blocked. If the graph fails, AgentShield falls back to the direct SERV call, and if that also fails the action goes to a person. The run id is stored with the assessment and shown in Decision Center. Setup, the full prompt and verified runs are in <a href={`${GITHUB}/blob/main/docs/graph-sharding.md`} target="_blank" rel="noreferrer" style={{ color: "#34D399" }}>docs/graph-sharding.md</a>.</P>
+
         <H id="api">API reference</H>
         <P>Base path <C>/api/v1</C>. Responses are wrapped as <C>{"{ \"data\": ... }"}</C>. Agent keys can only see their own agent's records.</P>
         <Table head={["Method and path", "Auth", "Purpose"]} rows={[
@@ -113,6 +117,7 @@ export default function Docs() {
         <H id="config">Configuration</H>
         <P>Set these on the API server. Provider keys never reach the browser.</P>
         <Table head={["Variable", "Purpose"]} rows={[
+          [<C key="g">SERV_ACTION_GRAPH_ID, OPENSERV_GRAPH_API_KEY</C>, "Optional. A saved SERV Graph Sharding graph (gr_ id) that runs the action assessment. When unset, the direct SERV call is used."],
           [<C key="1">SERV_API_KEY, REPPO_API_KEY</C>, "Provider credentials. Without them the dashboard says so and actions go to review."],
           [<C key="2">SCORE_THRESHOLD</C>, "Score needed to approve (default 80)."],
           [<C key="3">SPEND_WINDOW_HOURS</C>, "Rolling window for cumulative spend (default 24)."],

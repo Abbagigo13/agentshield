@@ -18,6 +18,8 @@ export interface SecurityAssessment {
   riskScore: number;
   recommendation: ServRecommendation;
   provider: "serv" | "unavailable";
+  /** Set when the assessment came from a saved SERV Graph Sharding graph (runId = x-openserv-request-id). */
+  graph?: { graphId: string; runId: string | null };
   model?: string;
   latencyMs?: number;
   raw?: unknown;

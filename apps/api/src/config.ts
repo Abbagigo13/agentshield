@@ -4,6 +4,8 @@ export interface AppConfig {
   port: number; jwtSecret: string; scoreThreshold: number;
   maxEvalAgeMs: number; spendWindowHours: number;
   serv: { baseUrl: string; apiKey: string; model: string; timeoutMs: number };
+  /** SERV Graph Sharding: a saved graph (gr_ id) that runs the action assessment as script / decision / agent steps. */
+  graph: { actionGraphId: string; apiKey: string; timeoutMs: number };
   reppo: { baseUrl: string; apiKey: string; settlementMinutes: number; timeoutMs: number; mode: "evals" | "legacy"; taskType: string; dailyBudget: number };
 }
 
@@ -25,6 +27,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     maxEvalAgeMs: Number(env.REPPO_MAX_EVAL_AGE_MS ?? 24 * 3600 * 1000),
     // Cumulative-spend limits apply to spend inside this rolling window.
     spendWindowHours: Number(env.SPEND_WINDOW_HOURS ?? 24),
+    graph: {
+      actionGraphId: (env.SERV_ACTION_GRAPH_ID ?? "").trim(),
+      apiKey: env.OPENSERV_GRAPH_API_KEY ?? "",
+      timeoutMs: Number(env.SERV_GRAPH_TIMEOUT_MS ?? 45000),
+    },
     serv: {
       baseUrl: env.SERV_BASE_URL ?? "https://inference-api.openserv.ai",
       apiKey: env.SERV_API_KEY ?? "",
@@ -47,4 +54,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 
 export const config = loadConfig();
 export const servConfigured = () => config.serv.apiKey.trim().length > 0;
+export const GRAPH_ID_RE = /^gr_[A-Za-z0-9_-]+$/;
+/** A graph is used only with a well-formed gr_ id and some key (dedicated graph key, else the SERV key). */
+export const graphConfigured = () => GRAPH_ID_RE.test(config.graph.actionGraphId) && (config.graph.apiKey.trim().length > 0 || servConfigured());
+export const graphApiKey = () => (config.graph.apiKey.trim() || config.serv.apiKey).trim();
 export const reppoConfigured = () => config.reppo.apiKey.trim().length > 0;

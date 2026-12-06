@@ -3,14 +3,15 @@ import { z } from "zod";
 import { config, reppoConfigured, servConfigured } from "./config.js";
 import { sanitizeForReppo } from "./security.js";
 
-async function fetchJson(url: string, init: RequestInit, timeoutMs: number): Promise<{ status: number; body: unknown }> {
+export async function fetchJson(url: string, init: RequestInit, timeoutMs: number): Promise<{ status: number; body: unknown; requestId: string | null }> {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetch(url, { ...init, signal: ctrl.signal });
     const text = await res.text();
     let body: unknown = text; try { body = JSON.parse(text); } catch { /* keep text */ }
-    return { status: res.status, body };
+    const requestId = (res as { headers?: { get?: (k: string) => string | null } }).headers?.get?.("x-openserv-request-id") ?? null;
+    return { status: res.status, body, requestId };
   } finally { clearTimeout(t); }
 }
 
