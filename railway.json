@@ -5,10 +5,9 @@
     "buildCommand": "npm run build && npx prisma generate"
   },
   "deploy": {
-    "startCommand": "npx prisma migrate deploy && node apps/api/dist/index.js",
+    "startCommand": "node scripts/start.mjs",
     "healthcheckPath": "/health",
     "healthcheckTimeout": 120,
-    "restartPolicyType": "ON_FAILURE",
-    "restartPolicyMaxRetries": 3
+    "restartPolicyType": "ALWAYS"
   }
 }
