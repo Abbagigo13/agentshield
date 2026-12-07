@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { app, pollPendingEvaluations } from "./app.js";
 import { config } from "./config.js";
 import { analyzeAction, deepFinancials, parseAmount } from "./security.js";
-import { insert, update, find } from "./store.js";
+import { insert, update, find } from "./db.js";
 
 // Regression tests for the audit fixes: detector bypasses, spend window,
 // QUEUED resubmission, terminal Reppo states, agent scoping, abuse limits.
@@ -58,14 +58,14 @@ describe("spend window", () => {
   });
   it("spend older than the window no longer counts", async () => {
     const old = new Date(Date.now() - (config.spendWindowHours + 1) * 3600 * 1000).toISOString();
-    const a = insert("agents", { name: "W", ownerId: "owner-w", status: "ACTIVE", spendingLimitUsd: 100, permissions: ["payment.transfer"], allowedDestinations: ["vendor-payroll"] });
-    insert("actions", { agentId: a.id, ownerId: "owner-w", actionType: "payment.transfer", payload: { amountUsd: 95, destination: "vendor-payroll" }, status: "DECIDED", createdAt: old });
+    // Real agent and real owner only: Postgres enforces these references, and rows must go through the app's own db layer.
     const reg = await request(app).post("/api/v1/agents").set(U()).send({ name: "W2", spendingLimitUsd: 100, permissions: ["payment.transfer"], allowedDestinations: ["vendor-payroll"] });
-    const mine = reg.body.data.id;
-    insert("actions", { agentId: mine, ownerId: "x", actionType: "payment.transfer", payload: { amountUsd: 95, destination: "vendor-payroll" }, status: "DECIDED", createdAt: old });
+    const mine = reg.body.data.id as string, owner = reg.body.data.ownerId as string;
+    const seed = (createdAt?: string) => insert("actions", { agentId: mine, ownerId: owner, actionType: "payment.transfer", payload: { amountUsd: 95, destination: "vendor-payroll" }, reasoning: null, parentActionId: null, idempotencyKey: null, status: "DECIDED", ...(createdAt ? { createdAt } : {}) });
+    await seed(old); // 95 USDC spent, but outside the window
     const r = await request(app).post("/api/v1/actions/analyze").set(U()).send(good(mine, 40));
     expect(r.body.data.decision.reasons.join(" ")).not.toMatch(/Cumulative/);
-    insert("actions", { agentId: mine, ownerId: "x", actionType: "payment.transfer", payload: { amountUsd: 95, destination: "vendor-payroll" }, status: "DECIDED" }); // fresh -> counts
+    await seed(); // 95 USDC spent just now: inside the window, so it counts
     const r2 = await request(app).post("/api/v1/actions/analyze").set(U()).send(good(mine, 40));
     expect(r2.body.data.decision.outcome).toBe("BLOCK");
     expect(r2.body.data.decision.reasons.join(" ")).toMatch(/Cumulative/);
