@@ -305,15 +305,11 @@ async function processAction(req: Authed, res: Response) {
   let serv = null as Awaited<ReturnType<typeof servAssess>> | null;
   let servError: string | null = null;
   let graphFallbackReason: string | null = null;
-  let graphUsed = false;
   try {
     if (graphConfigured()) {
       // SERV Graph Sharding runs the assessment as script / decision / agent steps. It analyzes only: the hard policy
       // checks above and the decision engine below stay in code, so a graph answer can never approve a blocked action.
-      try {
-        serv = await graphAssess(buildGraphInput({ actionType: b.actionType, payload: b.payload, reasoning: b.reasoning, authorizationEvidence: b.authorizationEvidence, policy }));
-        graphUsed = true;
-      }
+      try { serv = await graphAssess(buildGraphInput({ actionType: b.actionType, payload: b.payload, reasoning: b.reasoning, authorizationEvidence: b.authorizationEvidence, policy })); }
       catch (ge) {
         graphFallbackReason = ge instanceof Error ? ge.message.slice(0, 200) : "graph error";
         console.error(`[agentshield] SERV graph failed, falling back to direct SERV call: ${graphFallbackReason}`);
@@ -325,7 +321,7 @@ async function processAction(req: Authed, res: Response) {
   // SERV-detected threats become first-class findings (they can block).
   if (serv?.provider === "serv") for (const t of serv.threats) await insert("threats", { threatId: "serv-threat", category: t.category, severity: t.severity.toUpperCase(), description: t.explanation, evidence: ["[evidence withheld]"], mitigation: "Address the SERV-identified threat before resubmission.", hard: t.severity === "critical", ownerId: agent.ownerId, agentId: b.agentId, actionId: action.id });
   const allThreats = await filter("threats", (t) => t.actionId === action.id);
-  await insert("assessments", { actionId: action.id, ownerId: agent.ownerId, provider: serv?.provider ?? "unavailable", servStatus, requestId: serv?.requestId ?? null, threatDetected: Boolean(serv?.threatDetected || critical), riskScore: serv?.riskScore ?? (critical ? 95 : findings.length ? 60 : 10), recommendation: serv?.recommendation ?? null, policyViolations: hardViolations, latencyMs: serv?.latencyMs ?? null, rawResponse: servError ? { error: servError, ...(graphFallbackReason ? { graphFallbackReason } : {}) } : { via: graphUsed ? "serv-graph" : "serv-chat", graph: graphUsed ? config.graph.actionGraphId : null, ...(graphFallbackReason ? { graphFallbackReason } : {}), raw: redact(serv?.raw ?? null) } });
+  await insert("assessments", { actionId: action.id, ownerId: agent.ownerId, provider: serv?.provider ?? "unavailable", servStatus, requestId: serv?.requestId ?? null, threatDetected: Boolean(serv?.threatDetected || critical), riskScore: serv?.riskScore ?? (critical ? 95 : findings.length ? 60 : 10), recommendation: serv?.recommendation ?? null, policyViolations: hardViolations, latencyMs: serv?.latencyMs ?? null, rawResponse: servError ? { error: servError, ...(graphFallbackReason ? { graphFallbackReason } : {}) } : { via: serv?.graph ? "serv-graph" : "serv-chat", graph: serv?.graph ?? null, ...(graphFallbackReason ? { graphFallbackReason } : {}), raw: redact(serv?.raw ?? null) } });
 
   let evaluation: Row | null = null;
   const blocked = critical || hardViolations.length > 0 || allThreats.some((t) => t.severity === "CRITICAL");
@@ -357,7 +353,7 @@ async function processAction(req: Authed, res: Response) {
   }
   ok(res, {
     action: await find("actions", (a) => a.id === action.id), findings,
-    serv: serv ? { provider: serv.provider, recommendation: serv.recommendation, riskScore: serv.riskScore, requestId: serv.requestId, graph: graphUsed ? config.graph.actionGraphId : null } : { provider: "unavailable", error: servError },
+    serv: serv ? { provider: serv.provider, recommendation: serv.recommendation, riskScore: serv.riskScore, requestId: serv.requestId, graph: serv.graph ?? null } : { provider: "unavailable", error: servError },
     evaluation: evaluation ? { id: evaluation.id, externalEvalId: evaluation.externalEvalId, status: evaluation.status, note: evaluation.note ?? null } : null,
     decision: { outcome: r?.result.outcome, reasons: r?.result.reasons, threshold: r?.result.threshold },
     feedback: r?.result.outcome === "APPROVE" ? ["Action approved. No changes required."] : [...hardViolations, ...findings.map((f) => f.mitigation)],
@@ -502,7 +498,7 @@ app.post("/api/v1/integrations/test", auth, requireUser, async (req, res) => {
       if (!graphConfigured()) return ok(res, { provider: "graph", ok: false, status: "not_configured", detail: "SERV_ACTION_GRAPH_ID (gr_…) and an API key are required" });
       // One tiny run (a clean sample payment). Costs a fraction of a cent.
       const r = await graphAssess(SAMPLE_GRAPH_INPUT);
-      return ok(res, { provider: "graph", ok: true, status: "connected", detail: `graph run ${r.requestId} -> ${r.recommendation}, riskScore ${r.riskScore}, ${((r.latencyMs ?? 0) / 1000).toFixed(1)}s` });
+      return ok(res, { provider: "graph", ok: true, status: "connected", detail: `graph run ${r.graph?.runId ?? r.requestId} -> ${r.recommendation}, riskScore ${r.riskScore}, ${((r.latencyMs ?? 0) / 1000).toFixed(1)}s` });
     }
     if (!reppoConfigured()) return ok(res, { provider: "reppo", ok: false, status: "not_configured", detail: "REPPO_API_KEY missing" });
     // No credits are spent: legacy lists pending evaluations; the current API has no list/ping endpoint, so we read

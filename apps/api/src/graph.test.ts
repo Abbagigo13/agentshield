@@ -16,7 +16,8 @@ const responsesBody = (out: unknown) => ({ id: "resp_1", status: "completed", ou
 const chatBody = (out: unknown) => ({ id: "chatcmpl-1", choices: [{ message: { content: JSON.stringify(out) } }] });
 const approve = { threatDetected: false, threats: [], policyViolations: [], riskScore: 0, recommendation: "approve" };
 const block = { threatDetected: true, threats: [{ category: "overLimit", severity: "critical", explanation: "Amount 500 exceeds the limit of 100.", evidence: [500, 100] }], policyViolations: ["overLimit"], riskScore: 95, recommendation: "block" };
-function mockFetch(impl: (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<unknown>) { const f = vi.fn(impl as never); vi.stubGlobal("fetch", f); return f; }
+type FetchImpl = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<unknown>;
+function mockFetch(impl: FetchImpl) { const f = vi.fn<FetchImpl>(impl); vi.stubGlobal("fetch", f); return f; }
 
 beforeEach(() => { config.graph.actionGraphId = GRAPH; config.graph.apiKey = "graph-key"; config.serv.apiKey = "serv-key"; });
 afterEach(() => { vi.unstubAllGlobals(); config.graph.actionGraphId = ""; config.graph.apiKey = ""; config.serv.apiKey = ""; });

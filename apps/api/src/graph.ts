@@ -110,6 +110,7 @@ export async function graphAssess(input: GraphInput): Promise<SecurityAssessment
     riskScore: Math.max(0, Math.min(100, out.riskScore)),
     recommendation,
     provider: "serv",
+    graph: { graphId, runId },
     model: graphId,
     latencyMs: Date.now() - started,
     raw: body,
