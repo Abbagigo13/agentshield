@@ -2,7 +2,7 @@ import type { SecurityAssessment, ServRecommendation } from "@agentshield/shared
 import { z } from "zod";
 import { config, graphApiKey, graphConfigured } from "./config.js";
 import { fetchJson } from "./providers.js";
-import { redact, validAuthorizationEvidence } from "./security.js";
+import { normPerm, redact, validAuthorizationEvidence } from "./security.js";
 
 /** SERV Graph Sharding adapter. The "AgentShield Action Guard" graph is built in the OpenServ console
  *  (script -> decision -> agent -> script) and saved under a public gr_ id. We call it through the Responses API:
@@ -39,13 +39,13 @@ export function buildGraphInput(i: {
   const reasoning = i.reasoning ? String(redact(i.reasoning)).slice(0, MAX_REASONING) : null;
   return {
     action: {
-      type: i.actionType,
+      type: normPerm(i.actionType),
       // Computed here so the raw signature never leaves AgentShield.
       authorizationValid: validAuthorizationEvidence(i.authorizationEvidence ?? undefined),
       reasoning,
       payload: flattenPayload(redact(i.payload ?? {})),
     },
-    policy: { permissions: i.policy.permissions, spendingLimitUsd: i.policy.spendingLimitUsd, priorSpentUsd: i.policy.priorSpentUsd, allowedDestinations: i.policy.allowedDestinations },
+    policy: { permissions: [...new Set(i.policy.permissions.map(normPerm).filter(Boolean))], spendingLimitUsd: i.policy.spendingLimitUsd, priorSpentUsd: i.policy.priorSpentUsd, allowedDestinations: i.policy.allowedDestinations },
   };
 }
 

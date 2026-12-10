@@ -1,5 +1,8 @@
 import { DEFAULT_SCORE_THRESHOLD, REPPO_STATUSES, type DecisionResult, type ReppoEvaluation, type ReppoStatus, type SecurityAssessment, type ServStatus } from "@agentshield/shared";
 
+/** Reppo's current API calls the "proceed without review" route `ship`; the legacy API called it `auto-ship`. Same meaning (high-confidence accept). */
+const AUTO_SHIP_ROUTES = ["auto-ship", "ship"];
+
 export interface DecideInput {
   hardViolations: string[];
   criticalThreat: boolean;
@@ -53,12 +56,12 @@ export function decide(input: DecideInput): DecisionResult {
   if (r.decision === "reject" || r.route === "block") { reasons.push("Reppo verdict: reject / route block."); return done("BLOCK"); }
   if (r.decision === "revise") { reasons.push("Reppo verdict: revise."); return done("REVISE"); }
   if (r.route === "review") { reasons.push("Reppo route is review (includes held/manipulation-suspect accepts)."); return done("REVIEW"); }
-  if (r.route !== "auto-ship") { reasons.push(`Unknown Reppo route "${r.route}"; failing closed to review.`); return done("REVIEW"); }
+  if (!AUTO_SHIP_ROUTES.includes(r.route)) { reasons.push(`Unknown Reppo route "${r.route}"; failing closed to review.`); return done("REVIEW"); }
   if (r.decision !== "accept") { reasons.push(`Unknown Reppo decision "${r.decision}"; failing closed to review.`); return done("REVIEW"); }
   if (r.confidence !== "high" && r.confidence !== "medium") { reasons.push(`Reppo confidence "${r.confidence}" is not sufficient for approval.`); return done("REVIEW"); }
   if (serv && serv.recommendation !== "approve") { reasons.push(`SERV (${serv.recommendation}) and Reppo (accept) disagree.`); return done("REVIEW"); }
   if (typeof r.score !== "number" || !Number.isFinite(r.score)) { reasons.push("Settled evaluation has no numeric score."); return done("REVIEW"); }
   if (r.score < threshold) { reasons.push(`Reppo score ${r.score} is below threshold ${threshold}.`); return done("REVISE"); }
-  reasons.push(`Reppo accept, route auto-ship, score ${r.score} ≥ ${threshold}, SERV in agreement, no policy violations.`);
+  reasons.push(`Reppo accept, route ${r.route}, score ${r.score} ≥ ${threshold}, SERV in agreement, no policy violations.`);
   return done("APPROVE");
 }

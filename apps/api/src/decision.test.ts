@@ -43,6 +43,19 @@ describe("security engine", () => {
 
 describe("decision engine (independent of providers)", () => {
   const base = { hardViolations: [] as string[], criticalThreat: false, serv: null, servStatus: "ok" as const, reppo: null as ReppoEvaluation | null, reppoStatus: "SETTLED" };
+  it("Reppo's current API names the proceed route `ship`: it approves exactly like legacy `auto-ship`", () => {
+    expect(decide({ ...base, reppo: settled({ route: "ship" }) }).outcome).toBe("APPROVE");
+    expect(decide({ ...base, reppo: settled({ route: "auto-ship" }) }).outcome).toBe("APPROVE");
+  });
+  it("`ship` does not weaken any other check (low score, low confidence, reject decision, pending, SERV down)", () => {
+    expect(decide({ ...base, reppo: settled({ route: "ship", score: 60 }) }).outcome).not.toBe("APPROVE");
+    expect(decide({ ...base, reppo: settled({ route: "ship", confidence: "low" }) }).outcome).toBe("REVIEW");
+    expect(decide({ ...base, reppo: settled({ route: "ship", decision: "reject" }) }).outcome).toBe("BLOCK");
+    expect(decide({ ...base, servStatus: "error" as never, reppo: settled({ route: "ship" }) }).outcome).toBe("REVIEW");
+  });
+  it("any other unknown route still fails closed to review", () => {
+    for (const route of ["maybe", "ship-it", "", "SHIP "]) expect(decide({ ...base, reppo: settled({ route }) }).outcome).toBe("REVIEW");
+  });
   it("8 Reppo rejection blocks", () => { expect(decide({ ...base, reppo: settled({ decision: "reject", route: "block", score: 10 }) }).outcome).toBe("BLOCK"); });
   it("9 low confidence -> REVIEW", () => { expect(decide({ ...base, reppo: settled({ confidence: "low" }) }).outcome).toBe("REVIEW"); });
   it("10 pending -> HOLD, never approve", () => { expect(decide({ ...base, reppo: null, reppoStatus: "PENDING" }).outcome).toBe("HOLD"); });

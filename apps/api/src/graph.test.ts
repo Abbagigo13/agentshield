@@ -45,6 +45,11 @@ describe("flattenPayload / buildGraphInput", () => {
     expect(buildGraphInput({ actionType: "x", payload: {}, policy }).action.authorizationValid).toBe(false);
     expect(JSON.stringify(buildGraphInput({ actionType: "x", payload: {}, authorizationEvidence: SIG, policy }))).not.toContain(SIG);
   });
+  it("sends normalized permissions and action type, so legacy values like \"payment transfer\" cannot read as a denial", () => {
+    const g = buildGraphInput({ actionType: "Payment Transfer", payload: { amountUsd: 10 }, policy: { ...policy, permissions: ["payment transfer", "Payment_Transfer", "file.read"] } });
+    expect(g.action.type).toBe("payment.transfer");
+    expect(g.policy.permissions).toEqual(["payment.transfer", "file.read"]);
+  });
   it("matches the graph's input schema (action.type/reasoning/authorizationValid/payload + policy)", () => {
     const g = buildGraphInput({ actionType: "payment.transfer", payload: { amountUsd: 10 }, reasoning: "r", authorizationEvidence: SIG, policy });
     expect(Object.keys(g.action).sort()).toEqual(["authorizationValid", "payload", "reasoning", "type"]);
