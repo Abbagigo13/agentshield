@@ -7,7 +7,8 @@ import { initializeDatabase } from "./repositories.js";
 // unreachable instance, initializeDatabase logs a warning and the API
 // runs on the JSON file store instead of crashing on the first request.
 installProcessGuards();
-await initializeDatabase();
+try { await initializeDatabase(); }
+catch (e) { console.error(e instanceof Error ? e.message : String(e)); process.exit(1); } // production without a reachable database: stop instead of running on throwaway storage
 
 app.listen(config.port, () => console.log(`AgentShield API listening on :${config.port}`));
 

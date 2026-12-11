@@ -13,3 +13,8 @@ What the app does about it now:
 - The connection pool defaults to 10 connections with a 30 second wait (`DB_POOL_SIZE`, `DB_POOL_TIMEOUT`, or set `connection_limit` / `pool_timeout` in `DATABASE_URL`).
 
 If it is still down, the database is the problem, not the API. In Railway open the Postgres service and check: its status, its own deploy logs, volume usage under Metrics, and the project's Usage / billing page (services stop when plan credits run out). Then redeploy the API service. `DATABASE_URL` must still point at the existing Postgres service.
+
+## "database": "json-fallback" on /health means data is NOT being saved
+`/health` shows `"database": "postgresql"` when the API is connected to Postgres. `"json-fallback"` means it is writing to a file on the server's temporary disk, which is wiped on every redeploy or restart.
+
+In production the API now refuses to start in that state (it logs `FATAL: DATABASE_URL is not set` or `FATAL: PostgreSQL is unreachable` and exits; Railway keeps restarting it). Fix: on the **API service** (not the Postgres service) set `DATABASE_URL=${{Postgres.DATABASE_URL}}`, where `Postgres` is the name of your database service. Set `ALLOW_JSON_FALLBACK=true` only if you deliberately want a non-persistent instance.

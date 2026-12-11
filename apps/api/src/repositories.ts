@@ -1,5 +1,5 @@
-import { PrismaClient } from "@prisma/client";
-import { withPoolParams } from "./dbUrl.js";
+import { Prisma, PrismaClient } from "@prisma/client";
+import { fallbackForbidden, withPoolParams } from "./dbUrl.js";
 
 /** PostgreSQL persistence via Prisma. Used when DATABASE_URL is set.
  *  The JSON store (store.ts) remains the fallback for local demos without a
@@ -25,7 +25,11 @@ export const prismaEnabled = () => postgresReady;
  *  a loud warning. Point DATABASE_URL at a running database (or unset it)
  *  to use PostgreSQL. */
 export function initializeDatabase(): Promise<boolean> {
-  if (!process.env.DATABASE_URL) { postgresReady = false; return Promise.resolve(false); }
+  if (!process.env.DATABASE_URL) {
+    postgresReady = false;
+    if (fallbackForbidden()) return Promise.reject(new Error("[agentshield] FATAL: DATABASE_URL is not set. In production the API refuses to run on the temporary JSON file store (all data would be lost on every redeploy). Add DATABASE_URL=${{Postgres.DATABASE_URL}} to this service's variables, or set ALLOW_JSON_FALLBACK=true to run without persistence."));
+    return Promise.resolve(false);
+  }
   initPromise ??= (async () => {
     try {
       const c = prisma();
@@ -37,6 +41,7 @@ export function initializeDatabase(): Promise<boolean> {
       console.log("[agentshield] PostgreSQL connected; using database persistence.");
     } catch (e) {
       postgresReady = false;
+      if (fallbackForbidden()) { try { await client?.$disconnect(); } catch { /* already disconnected */ } client = null; throw new Error(`[agentshield] FATAL: PostgreSQL is unreachable (${e instanceof Error ? e.message.split("\n")[0] : String(e)}). In production the API refuses to fall back to the temporary JSON file store. Check that the Postgres service is online and DATABASE_URL points at it, or set ALLOW_JSON_FALLBACK=true to run without persistence.`); }
       console.error(`[agentshield] WARNING: DATABASE_URL is set but PostgreSQL is unreachable (${e instanceof Error ? e.message.split("\n")[0] : String(e)}). Falling back to the JSON file store so the API stays available. Fix DATABASE_URL or start PostgreSQL to use database persistence.`);
       try { await client?.$disconnect(); } catch { /* already disconnected */ }
       client = null;
@@ -66,8 +71,8 @@ export const repositories = {
     listForOwner: (ownerId: string) => prisma().agentAction.findMany({ where: { agent: { ownerId } }, orderBy: { createdAt: "desc" } }),
     byIdForOwner: (id: string, ownerId: string) => prisma().agentAction.findFirst({ where: { id, agent: { ownerId } } }),
     /** Idempotent create: the unique idempotencyKey makes retries safe. */
-    createIdempotent: (data: Parameters<PrismaClient["agentAction"]["create"]>[0]["data"]) =>
-      prisma().agentAction.upsert({ where: { idempotencyKey: (data as { idempotencyKey: string }).idempotencyKey }, update: {}, create: data }),
+    createIdempotent: (data: any) =>
+      prisma().agentAction.upsert({ where: { idempotencyKey: data.idempotencyKey as string }, update: {}, create: data }),
   },
   evaluations: {
     pending: () => prisma().evaluation.findMany({ where: { status: "PENDING" } }),
@@ -89,5 +94,5 @@ export const repositories = {
 
 /** Transaction helper for multi-row writes (e.g. decision + approval). */
 export function withTransaction<T>(fn: (tx: PrismaClient) => Promise<T>): Promise<T> {
-  return prisma().$transaction((tx) => fn(tx as unknown as PrismaClient));
+  return prisma().$transaction((tx: Prisma.TransactionClient) => fn(tx as unknown as PrismaClient));
 }
