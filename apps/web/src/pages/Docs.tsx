@@ -90,7 +90,7 @@ export default function Docs() {
 
         <H id="graph">Graph Sharding</H>
         <P>The SERV assessment can run as a saved <b style={{ color: "var(--text)" }}>OpenServ Graph Sharding</b> graph, "AgentShield Action Guard". The work is split by what each step needs: policy facts and the final assembly are <b style={{ color: "var(--text)" }}>code</b>, the risk tier is a <b style={{ color: "var(--text)" }}>decision</b> step, and only the reading of free text for prompt injection and leaked secrets is an <b style={{ color: "var(--text)" }}>agent</b> step.</P>
-        <P>The graph analyzes and AgentShield still decides. A graph answer is handled exactly like the direct SERV answer, so it can add findings or recommend a block but can never approve something that code blocked. If the graph fails, AgentShield falls back to the direct SERV call, and if that also fails the action goes to a person. The run id is stored with the assessment and shown in Decision Center. Setup, the full prompt and verified runs are in <a href={`${GITHUB}/blob/main/docs/graph-sharding.md`} target="_blank" rel="noreferrer" style={{ color: "#34D399" }}>docs/graph-sharding.md</a>.</P>
+        <P>The graph analyzes and AgentShield still decides. A graph answer is handled exactly like the direct SERV answer, so it can add findings or recommend a block but can never approve something that code blocked. If the graph fails, AgentShield falls back to the direct SERV call, and if that also fails the action goes to a person. The run id is stored with the assessment and shown in Decision Center. A second graph, the <b style={{ color: "var(--text)" }}>Revision Coach</b>, powers the Suggest a revision button in Revise and resubmit: it suggests clearer reasoning or a lower amount, and never a different destination. The server keeps only those two kinds of change, and every revision still goes through the normal checks and a fresh Reppo evaluation. Setup, the full prompt and verified runs are in <a href={`${GITHUB}/blob/main/docs/graph-sharding.md`} target="_blank" rel="noreferrer" style={{ color: "#34D399" }}>docs/graph-sharding.md</a>.</P>
 
         <H id="api">API reference</H>
         <P>Base path <C>/api/v1</C>. Responses are wrapped as <C>{"{ \"data\": ... }"}</C>. Agent keys can only see their own agent's records.</P>
@@ -104,6 +104,7 @@ export default function Docs() {
           [<C key="g">GET /actions, /actions/:id, /actions/:id/trace</C>, "user or agent key", "List actions and read one with its full trace."],
           [<C key="h">GET /decisions</C>, "user or agent key", "Decisions and any human approvals."],
           [<C key="i">POST /decisions/:id/approve, /reject</C>, "user", "Human decision on a REVIEW item, allowed once."],
+          [<C key="s">POST /actions/:id/suggest-revision</C>, "user", "Ask the Revision Coach graph for a fix: clearer reasoning or a lower amount. Never changes a destination."],
           [<C key="j">GET /evaluations, /evaluations/:id</C>, "user or agent key", "Reppo evaluations; reading a pending one polls Reppo."],
           [<C key="k">POST /evaluations/:id/retry</C>, "user or agent key", "Resubmit a queued evaluation or poll a pending one."],
           [<C key="l">GET /analytics/overview, /threats, /improvements</C>, "user", "Dashboard data."],
@@ -118,6 +119,7 @@ export default function Docs() {
         <P>Set these on the API server. Provider keys never reach the browser.</P>
         <Table head={["Variable", "Purpose"]} rows={[
           [<C key="g">SERV_ACTION_GRAPH_ID, OPENSERV_GRAPH_API_KEY</C>, "Optional. A saved SERV Graph Sharding graph (gr_ id) that runs the action assessment. When unset, the direct SERV call is used."],
+          [<C key="r">SERV_REVISION_GRAPH_ID</C>, "Optional. The Revision Coach graph (gr_ id) behind the Suggest a revision button."],
           [<C key="1">SERV_API_KEY, REPPO_API_KEY</C>, "Provider credentials. Without them the dashboard says so and actions go to review."],
           [<C key="2">SCORE_THRESHOLD</C>, "Score needed to approve (default 80)."],
           [<C key="3">SPEND_WINDOW_HOURS</C>, "Rolling window for cumulative spend (default 24)."],

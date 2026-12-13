@@ -1,4 +1,4 @@
-import { FlaskConical, Send } from "lucide-react";
+import { FlaskConical, Send, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, post } from "../api";
@@ -11,6 +11,7 @@ export function ReviseDrawer({ actionId, onClose, onDone }: { actionId: string; 
   const [trace, setTrace] = useState<Row | null>(null); const [loadErr, setLoadErr] = useState("");
   const [payload, setPayload] = useState(""); const [reasoning, setReasoning] = useState(""); const [evidence, setEvidence] = useState("");
   const [busy, setBusy] = useState(false); const [err, setErr] = useState(""); const [res, setRes] = useState<Row | null>(null);
+  const [sug, setSug] = useState<Row | null>(null); const [sugBusy, setSugBusy] = useState(false); const [sugErr, setSugErr] = useState(""); const [applied, setApplied] = useState(false);
   useEffect(() => {
     api<Row>(`/api/v1/actions/${actionId}/trace`).then((t) => { setTrace(t); setPayload(JSON.stringify(t.action?.payload ?? {}, null, 2)); setReasoning(String(t.action?.reasoning ?? "")); })
       .catch((e) => setLoadErr(e instanceof Error ? e.message : "Could not load the action"));
@@ -18,6 +19,20 @@ export function ReviseDrawer({ actionId, onClose, onDone }: { actionId: string; 
 
   const fixes = [...new Map<string, string>(((trace?.threats ?? []) as Row[]).filter((t) => t.mitigation).map((t) => [String(t.mitigation), String(t.description)])).entries()];
   const critiques = ((trace?.feedback ?? []) as Row[]).flatMap((f) => (f.critiques ?? []) as Row[]);
+
+  async function suggest() {
+    setSugErr(""); setSugBusy(true); setApplied(false);
+    try { setSug(await post<Row>(`/api/v1/actions/${actionId}/suggest-revision`, {})); } catch (e) { setSug(null); setSugErr(e instanceof Error ? e.message : "Could not get a suggestion"); }
+    setSugBusy(false);
+  }
+  function applySuggestion() {
+    if (!sug) return;
+    if (sug.revisedReasoning) setReasoning(String(sug.revisedReasoning));
+    if (sug.revisedPayload) setPayload(JSON.stringify(sug.revisedPayload, null, 2));
+    setApplied(true);
+  }
+  const STRATEGY: Record<string, string> = { rewrite_reasoning: "Rewrite the reasoning", fix_payload: "Lower the amount", needs_human: "Needs a person", do_not_resubmit: "Do not resubmit" };
+  const actionable = sug && (sug.strategy === "rewrite_reasoning" || sug.strategy === "fix_payload");
 
   async function submit() {
     setErr(""); let parsed: Record<string, unknown>;
@@ -40,6 +55,18 @@ export function ReviseDrawer({ actionId, onClose, onDone }: { actionId: string; 
           {fixes.map(([m, d]) => <li key={m}><span style={{ color: "#FB923C" }}>●</span> {d} <span style={{ color: "var(--muted)" }}>→ {m}</span></li>)}
           {critiques.slice(0, 6).map((c, i) => <li key={i}><span style={{ color: "#22D3EE" }}>●</span> <b style={{ color: "var(--text)" }}>{c.criterion ?? "Reppo"}</b>{c.score != null ? ` · ${c.score}` : ""}{c.critique === "" ? "" : ` - ${c.critique ?? JSON.stringify(c).slice(0, 200)}`}</li>)}
         </ul></section>}
+      <button className="btn btn-ghost w-full mb-3" disabled={sugBusy} onClick={suggest}><Sparkles size={15} />{sugBusy ? "Asking the Revision Coach…" : sug ? "Suggest again" : "Suggest a revision"}</button>
+      {sugErr && <div className="mb-3"><Toast msg={sugErr} tone="error" /></div>}
+      {sug && <section className="card mb-4" style={{ padding: 14 }}>
+        <div className="flex items-center justify-between gap-2 mb-1.5"><h3 className="font-semibold text-sm">AI suggestion: {STRATEGY[String(sug.strategy)] ?? String(sug.strategy)}</h3></div>
+        {sug.revisedReasoning ? <p className="text-[13px] leading-relaxed rounded-lg p-2.5 mb-2" style={{ background: "rgba(52,211,153,.08)", color: "var(--text)" }}>{String(sug.revisedReasoning)}</p> : null}
+        {((sug.payloadPatch ?? []) as Row[]).length > 0 && <ul className="text-[13px] mb-2 space-y-1" style={{ color: "var(--text2)" }}>{((sug.payloadPatch ?? []) as Row[]).map((r, i) => <li key={i}>Set <span className="mono">{(r.path as (string | number)[]).join(".")}</span> to <b style={{ color: "var(--text)" }}>{String(r.value)}</b></li>)}</ul>}
+        {((sug.notes ?? []) as string[]).length > 0 && <ul className="text-xs mb-2 space-y-1" style={{ color: "var(--text2)" }}>{((sug.notes ?? []) as string[]).map((n, i) => <li key={i}>{n}</li>)}</ul>}
+        {actionable && <button className="btn btn-sm w-full mb-2" onClick={applySuggestion}>{applied ? "Applied to the form below" : "Use this suggestion"}</button>}
+        {sug.strategy === "needs_human" && <p className="text-xs mb-2" style={{ color: "#FBBF24" }}>This one needs a person: the Revision Coach never suggests changing a destination or authorization.</p>}
+        {actionable && sug.strategy === "rewrite_reasoning" && <p className="text-xs mb-2" style={{ color: "var(--muted)" }}>The coach only uses facts it was given. Add the real business reason before you resubmit; clear reasons are what Reppo scores.</p>}
+        <p className="text-[11px] leading-relaxed" style={{ color: "var(--muted)" }}>Suggested by SERV Graph Sharding{(sug.graph as Row | undefined)?.runId ? <> · run <span className="mono break-all">{String((sug.graph as Row).runId)}</span></> : null}. AgentShield re-checks every resubmission with its own rules, and Reppo re-scores it.</p>
+      </section>}
       <label className="text-xs font-semibold block mb-1.5" style={{ color: "var(--text2)" }}>Payload (JSON)</label>
       <textarea className="input mono text-xs" style={{ minHeight: 150, height: "auto" }} value={payload} onChange={(e) => setPayload(e.target.value)} spellCheck={false} />
       <p className="text-[11px] mt-1" style={{ color: "var(--muted)" }}>Secrets were redacted when the original was stored; keep them out of the revision.</p>

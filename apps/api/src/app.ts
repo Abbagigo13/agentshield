@@ -5,9 +5,9 @@ import rateLimit from "express-rate-limit";
 import jwt from "jsonwebtoken";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import { config, graphConfigured, reppoConfigured, servConfigured } from "./config.js";
+import { config, graphConfigured, reppoConfigured, revisionGraphConfigured, servConfigured } from "./config.js";
 import { decide } from "./decision.js";
-import { buildGraphInput, graphAssess, SAMPLE_GRAPH_INPUT } from "./graph.js";
+import { buildGraphInput, buildRevisionInput, graphAssess, revisionSuggest, SAMPLE_GRAPH_INPUT, SAMPLE_REVISION_INPUT } from "./graph.js";
 import { reppoGet, reppoSubmit, servAssess } from "./providers.js";
 import { analyzeAction, deepFinancials, normPerm, redact } from "./security.js";
 import { all, audit, claimApproval, filter, find, insert, prismaEnabled, remove, update, type Row } from "./db.js";
@@ -377,6 +377,31 @@ app.get("/api/v1/actions/:id/trace", auth, async (req: Authed, res) => {
   ok(res, { action: a, assessment: await find("assessments", (s) => s.actionId === a!.id) ?? null, threats: await filter("threats", (t) => t.actionId === a!.id), evaluations: await filter("evaluations", (e) => e.actionId === a!.id), decision: await find("decisions", (d) => d.actionId === a!.id) ?? null, feedback: await filter("feedback", (f) => f.actionId === a!.id) });
 });
 
+// ---------- Revision Coach (SERV Graph Sharding) ----------
+// Suggests how to fix an action that was not approved. It only suggests: the server keeps reasoning text and amount
+// REDUCTIONS that fit the remaining budget, and a resubmitted revision still goes through the normal checks and Reppo.
+app.post("/api/v1/actions/:id/suggest-revision", auth, requireUser, analyzeLimiter, async (req: Authed, res) => {
+  const a = await find("actions", (x) => x.id === req.params.id); if (!owns(req, a)) return fail(res, 404, "Action not found");
+  if (!revisionGraphConfigured()) return fail(res, 503, "The Revision Coach graph is not configured on this server (set SERV_REVISION_GRAPH_ID).");
+  const agent = await find("agents", (g) => g.id === a!.agentId); if (!agent) return fail(res, 404, "Agent not found");
+  const decision = await find("decisions", (d) => d.actionId === a!.id);
+  const threats = await filter("threats", (t) => t.actionId === a!.id);
+  const settled = (await filter("evaluations", (e) => e.actionId === a!.id && e.status === "SETTLED")).sort((x, y) => String(y.createdAt).localeCompare(String(x.createdAt)))[0];
+  const spent = await priorSpentUsd(String(agent.id)), limit = Number(agent.spendingLimitUsd ?? 100);
+  try {
+    const suggestion = await revisionSuggest(buildRevisionInput({
+      actionType: String(a!.actionType), payload: a!.payload, reasoning: a!.reasoning ? String(a!.reasoning) : null,
+      policy: { permissions: (agent.permissions as string[]) ?? [], spendingLimitUsd: limit, priorSpentUsd: spent, allowedDestinations: (agent.allowedDestinations as string[]) ?? [] },
+      outcome: String(decision?.outcome ?? "REVIEW"), reasons: (decision?.reasons as unknown[]) ?? [], threats, critiques: (settled?.critiques as unknown[]) ?? [],
+    }), a!.payload, Math.max(0, limit - spent));
+    await audit("revision.suggested", { userId: ownerOf(req), ownerId: ownerOf(req), agentId: a!.agentId, actionId: a!.id, runId: suggestion.graph.runId, strategy: suggestion.strategy });
+    return ok(res, suggestion);
+  } catch (e) {
+    console.error(`[agentshield] Revision Coach failed: ${e instanceof Error ? e.message.slice(0, 200) : "error"}`);
+    return fail(res, 502, `The Revision Coach is unavailable right now: ${e instanceof Error ? e.message.slice(0, 120) : "unknown error"}`);
+  }
+});
+
 // ---------- Evaluations ----------
 app.get("/api/v1/evaluations", auth, async (req: Authed, res) => ok(res, (await filter("evaluations", (e) => owns(req, e))).slice().reverse()));
 app.get("/api/v1/evaluations/:id", auth, async (req: Authed, res) => {
@@ -484,15 +509,21 @@ app.get("/api/v1/audit-logs", auth, requireUser, async (req: Authed, res) => ok(
 app.get("/api/v1/integrations/status", auth, requireUser, async (_req, res) => ok(res, {
   serv: { configured: servConfigured(), baseUrl: config.serv.baseUrl, model: config.serv.model, status: servConfigured() ? "configured_unverified" : "not_configured", note: servConfigured() ? "Key present. Use Test connection to verify against the live API." : "Set SERV_API_KEY (from console.openserv.ai) to enable live SERV Reasoning." },
   graph: { configured: graphConfigured(), baseUrl: graphConfigured() ? `${config.graph.actionGraphId.slice(0, 11)}…` : "", status: graphConfigured() ? "configured_unverified" : "not_configured", note: graphConfigured() ? "Action Guard graph set. Assessments run through SERV Graph Sharding. Use Test connection to run the sample." : "Optional: set SERV_ACTION_GRAPH_ID (gr_… from console.openserv.ai → Graphs) to run the assessment as a SERV Graph Sharding workflow." },
+  revisionGraph: { configured: revisionGraphConfigured(), baseUrl: revisionGraphConfigured() ? `${config.graph.revisionGraphId.slice(0, 11)}…` : "", status: revisionGraphConfigured() ? "configured_unverified" : "not_configured", note: revisionGraphConfigured() ? "Revision Coach graph set. Revise & resubmit can suggest a fix. Use Test connection to run the sample." : "Optional: set SERV_REVISION_GRAPH_ID to add a Suggest a revision button to Revise & resubmit." },
   reppo: { configured: reppoConfigured(), baseUrl: config.reppo.baseUrl, status: reppoConfigured() ? "configured_unverified" : "not_configured", note: reppoConfigured() ? "Key present. Use Test connection to verify against the live API." : "Set REPPO_API_KEY (from eval.reppo.xyz → API Key) to enable live evaluations." },
 }));
 app.post("/api/v1/integrations/test", auth, requireUser, async (req, res) => {
-  const b = parse(z.object({ provider: z.enum(["serv", "reppo", "graph"]) }), req, res); if (!b) return;
+  const b = parse(z.object({ provider: z.enum(["serv", "reppo", "graph", "revision"]) }), req, res); if (!b) return;
   try {
     if (b.provider === "serv") {
       if (!servConfigured()) return ok(res, { provider: "serv", ok: false, status: "not_configured", detail: "SERV_API_KEY missing" });
       const r = await servAssess({ actionType: "healthcheck", payload: { ping: true }, policySummary: "healthcheck only" });
       return ok(res, { provider: "serv", ok: r.provider === "serv", status: r.provider, detail: `model=${config.serv.model} requestId=${r.requestId}` });
+    }
+    if (b.provider === "revision") {
+      if (!revisionGraphConfigured()) return ok(res, { provider: "revision", ok: false, status: "not_configured", detail: "SERV_REVISION_GRAPH_ID (gr_…) and an API key are required" });
+      const r = await revisionSuggest(SAMPLE_REVISION_INPUT, { amountUsd: 10, destination: "vendor-payroll" }, 100);
+      return ok(res, { provider: "revision", ok: true, status: "connected", detail: `revision graph run ${r.graph.runId ?? "n/a"} -> ${r.strategy}, ${(r.latencyMs / 1000).toFixed(1)}s` });
     }
     if (b.provider === "graph") {
       if (!graphConfigured()) return ok(res, { provider: "graph", ok: false, status: "not_configured", detail: "SERV_ACTION_GRAPH_ID (gr_…) and an API key are required" });

@@ -5,7 +5,7 @@ export interface AppConfig {
   maxEvalAgeMs: number; spendWindowHours: number;
   serv: { baseUrl: string; apiKey: string; model: string; timeoutMs: number };
   /** SERV Graph Sharding: a saved graph (gr_ id) that runs the action assessment as script / decision / agent steps. */
-  graph: { actionGraphId: string; apiKey: string; timeoutMs: number };
+  graph: { actionGraphId: string; revisionGraphId: string; apiKey: string; timeoutMs: number };
   reppo: { baseUrl: string; apiKey: string; settlementMinutes: number; timeoutMs: number; mode: "evals" | "legacy"; taskType: string; dailyBudget: number };
 }
 
@@ -29,6 +29,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     spendWindowHours: Number(env.SPEND_WINDOW_HOURS ?? 24),
     graph: {
       actionGraphId: (env.SERV_ACTION_GRAPH_ID ?? "").trim(),
+      // "Revision Coach" graph: suggests a fix for an action that was not approved (rewrite reasoning / lower an amount).
+      revisionGraphId: (env.SERV_REVISION_GRAPH_ID ?? "").trim(),
       apiKey: env.OPENSERV_GRAPH_API_KEY ?? "",
       timeoutMs: Number(env.SERV_GRAPH_TIMEOUT_MS ?? 45000),
     },
@@ -57,5 +59,6 @@ export const servConfigured = () => config.serv.apiKey.trim().length > 0;
 export const GRAPH_ID_RE = /^gr_[A-Za-z0-9_-]+$/;
 /** A graph is used only with a well-formed gr_ id and some key (dedicated graph key, else the SERV key). */
 export const graphConfigured = () => GRAPH_ID_RE.test(config.graph.actionGraphId) && (config.graph.apiKey.trim().length > 0 || servConfigured());
+export const revisionGraphConfigured = () => GRAPH_ID_RE.test(config.graph.revisionGraphId) && (config.graph.apiKey.trim().length > 0 || servConfigured());
 export const graphApiKey = () => (config.graph.apiKey.trim() || config.serv.apiKey).trim();
 export const reppoConfigured = () => config.reppo.apiKey.trim().length > 0;
